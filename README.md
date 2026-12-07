@@ -22,5 +22,6 @@ standard runners free; the private organisations' Actions minutes are spent.
   actions pinned to full commit SHAs are allowed, and nothing from the
   private checkout is cached or uploaded.
 
-The workflow and `scripts/` are generated for all `umbral-build` builders
-together; change them together.
+The workflow, README and `scripts/` are generated for all `umbral-build`
+builders by `generator/gen.py` in `umbral-build/umbra-control-plane`;
+change them there and regenerate every builder.
