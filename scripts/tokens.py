@@ -37,7 +37,7 @@ import urllib.request
 
 API = "https://api.github.com"
 NAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})$")
-TOKEN = re.compile(r"^[A-Za-z0-9_.-]{20,255}$")
+TOKEN = re.compile(r"^[!-~]{20,4096}$")  # printable, no whitespace
 STORE = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "gh-tokens"
 
 
