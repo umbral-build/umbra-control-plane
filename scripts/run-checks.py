@@ -16,6 +16,11 @@ cargo test, nextest, vitest, node --test and bun test; nothing else of the
 output is shown.
 
 Labels come from the builder's workflow, never from the private source.
+
+When a check fails, the tail of its output is printed only encrypted to
+diag.pub.pem (RSA-OAEP-wrapped AES key), as one `DIAG <label> <key> <data>`
+line in hex; the private key stays on the owner's Mac, where
+scripts/public-ci.py in the control plane decrypts it.
 """
 from __future__ import annotations
 
@@ -36,6 +41,8 @@ COUNTS = [
     re.compile(rb"^\S* ?pass (?P<passed>\d+)\s*\n\S* ?fail (?P<failed>\d+)", re.M),  # node --test
     re.compile(rb"^ *(?P<passed>\d+) pass\s*\n *(?P<failed>\d+) fail", re.M),  # bun test
 ]
+DIAG_PUBLIC_KEY = Path(__file__).with_name("diag.pub.pem")
+DIAG_BYTES = 16000
 UNITTEST = re.compile(rb"^Ran (\d+) tests?", re.M)
 UNITTEST_FAIL = re.compile(rb"^FAILED \((.*)\)$", re.M)
 
@@ -55,6 +62,21 @@ def counts(log: bytes) -> str:
         passed += int(match[1]) - bad
         failed += bad
     return f" tests passed={passed} failed={failed}" if found else ""
+
+
+def diagnostics(label: str, log: bytes) -> None:
+    """Print the failing output's tail, encrypted for the owner only."""
+    if not DIAG_PUBLIC_KEY.is_file():
+        return
+    key = os.urandom(32).hex()
+    wrapped = subprocess.run(["openssl", "pkeyutl", "-encrypt", "-pubin", "-inkey", str(DIAG_PUBLIC_KEY),
+                              "-pkeyopt", "rsa_padding_mode:oaep", "-pkeyopt", "rsa_oaep_md:sha256"],
+                             input=bytes.fromhex(key), capture_output=True)
+    body = subprocess.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "100000", "-salt",
+                           "-pass", "env:DIAG_KEY"], input=log[-DIAG_BYTES:], capture_output=True,
+                          env={**os.environ, "DIAG_KEY": key})
+    if wrapped.returncode == 0 and body.returncode == 0:
+        print(f"DIAG {label.replace(' ', '_')} {wrapped.stdout.hex()} {body.stdout.hex()}", flush=True)
 
 
 def main(argv: list[str]) -> int:
@@ -92,6 +114,7 @@ def main(argv: list[str]) -> int:
             passed += 1
             continue
         failed += 1
+        diagnostics(label, (logs / f"{number:02d}.log").read_bytes())
         if need:
             break
     elapsed = int(time.monotonic() - started)
